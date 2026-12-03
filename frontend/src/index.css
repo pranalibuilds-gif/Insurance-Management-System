@@ -2,22 +2,59 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  body {
-    @apply bg-gray-50 text-slate-900 font-sans antialiased;
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #17243b;
+  background: #f5f7fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-weight: 400;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+
+@layer components {
+  .panel { @apply rounded-2xl border border-slate-200/80 bg-white shadow-sm; }
+  .field { @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100; }
+  .field-label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-indigo-600 text-white shadow-sm hover:bg-indigo-700; }
+  .btn-secondary { @apply btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50; }
+  .btn-danger { @apply btn bg-rose-50 text-rose-700 hover:bg-rose-100; }
+  .table-head { @apply border-b border-slate-100 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500; }
+  .table-cell { @apply border-b border-slate-100 px-5 py-4 align-middle text-sm text-slate-700; }
+}
+
+.scrollbar-thin { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.app-scroll { min-height: 0; }
+.modal-backdrop { background: rgb(15 23 42 / 45%); backdrop-filter: blur(4px); }
+.chart-wrap { position: relative; min-height: 260px; }
+
+@media print {
+  body * { visibility: hidden !important; }
+  .printable-overlay,
+  .printable-overlay * { visibility: visible !important; }
+  .printable-overlay {
+    position: absolute !important;
+    inset: 0 !important;
+    background: white !important;
+    padding: 0 !important;
+  }
+  .printable-modal {
+    max-height: none !important;
+    max-width: 720px !important;
+    overflow: visible !important;
+    box-shadow: none !important;
   }
 }
 
-/* Custom scrollbar for better UI */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  @apply bg-transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  @apply bg-slate-200 rounded-full hover:bg-slate-300 transition-colors;
+@media (max-width: 767px) {
+  .mobile-scroll { overflow-x: auto; }
 }

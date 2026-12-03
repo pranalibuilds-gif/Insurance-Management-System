@@ -1,78 +1,98 @@
-# Insurance Management Platform (IMP) v1.0.0
+# Coverly Insurance Management Platform
 
-**Status: Engineering Frozen**
+Coverly is a role-aware insurance management platform built with Flask, SQLAlchemy, PostgreSQL, React, TypeScript, Tailwind CSS, and Chart.js. It supports the customer, Agent, and Administrator workflows from onboarding through claims adjudication and operational reporting.
 
-The Insurance Management Platform (IMP) is a full-stack, enterprise-grade application built with a **Modular Monolith** architecture. It provides a complete end-to-end solution for insurance acquisition, claim investigation, and operational governance.
+## Architecture
 
-## 🌟 Project Highlights
-- **Atomic Design System**: 100+ reusable UI components built for consistency.
-- **Decision-Driven UX**: Workspaces designed for staff to make high-stakes operational decisions.
-- **Transactional Integrity**: Robust state machines for policy issuance and claim settlement.
-- **Observability-Ready**: Structured JSON logging with request tracing.
+- **API:** Flask app factory, JWT access/refresh tokens, Marshmallow validation, SQLAlchemy models, and Alembic migrations under `backend/`.
+- **Frontend:** React + TypeScript + Vite SPA under `frontend/`. The API client attaches bearer access tokens and retries one eligible 401 after refreshing the access token.
+- **Database:** PostgreSQL. SQLite in-memory databases are used by the backend tests.
+- **Documents:** Validated uploads are stored outside the static web root. Docker Compose mounts a persistent `uploaded_documents` volume.
+- **Payments:** Payment outcomes are simulated for the internship demo. No real payment gateway is connected.
+- **Authorization:** Admins have platform-wide visibility; Agents are portfolio-scoped, with only minimal customer contact details and linked claim evidence shown for reassigned claims; Customers see their own records.
 
----
+## Local development
 
-## 📽️ Interactive Demo
-Follow our [Detailed Demo Script](./docs/demo_script.md) to walk through the most critical user journeys.
+### Backend
 
----
+1. Copy `.env.example` to `.env`; set a local PostgreSQL connection and unique `SECRET_KEY` and `JWT_SECRET_KEY` values.
+2. From `backend`, create and activate the isolated environment and install requirements:
 
-## 🏗️ Technical Architecture
-IMP is engineered for maintainability and scalability through clear separation of concerns.
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install -r requirements.txt
+   ```
 
-### [Read the Architecture Overview](./docs/architecture_overview.md)
+3. Apply migrations and run Flask:
 
-### Key Technologies
-- **Frontend**: React 18, TypeScript, Tailwind CSS, TanStack Query, React Hook Form.
-- **Backend**: Python 3.11, FastAPI, SQLAlchemy 2.0, Pydantic V2, Structlog.
-- **Database**: PostgreSQL 15.
-- **Containerization**: Docker & Docker Compose.
+   ```powershell
+   flask --app app:create_app db upgrade
+   flask --app app:create_app run
+   ```
 
----
+The API listens on `http://localhost:5000`; check `GET /api/v1/health`.
 
-## 🚀 Key Modules
+### Frontend
 
-### [Customer Portal](./docs/system_design.md#customer-portal)
-- **8-Step Purchase Wizard**: From eligibility to authorization.
-- **Claim Management**: Investigative case tracking.
-- **Financial Ledger**: Installment history and receipt vault.
+From `frontend`, install packages and run the Vite development server:
 
-### [Staff Portal](./docs/staff_portal_architecture.md)
-- **Customer 360**: Unified workspace for identity and kyc.
-- **Claims Investigative**: Forensic-style evidence review and approval.
-- **Product Builder**: Version-controlled design of insurance offerings.
-- **BI Analytics**: Real-time business performance reporting.
-
----
-
-## 🚦 Local Setup
-
-### 1. Clone & Initialize
-```bash
-git clone https://github.com/pranalibuilds-gif/Insurance-Management-System
-cd Insurance-Management-System
+```powershell
+npm install
+npm run dev
 ```
 
-### 2. Run with Docker Compose
-```bash
-docker-compose up --build
+Open `http://localhost:5173`. Vite proxies `/api` requests to `http://127.0.0.1:5000` by default. Override the development target with `VITE_DEV_API_TARGET` if Flask listens elsewhere. Set `VITE_API_BASE_URL` only when the API is served from a different public origin.
+
+Verify the frontend with:
+
+```powershell
+npm run typecheck
+npm run build
 ```
 
-### 3. Generate Historical Demo Data
-```bash
-cd backend
-python -m app.seeds.seed
+## Docker Compose
+
+Install Docker Desktop, copy `.env.example` to `.env`, replace all example passwords and secrets with local values, then run from the repository root:
+
+```powershell
+docker compose config
+docker compose up --build
 ```
 
----
+Open the frontend at `http://localhost:8080`; Nginx serves the SPA with history fallback and reverse-proxies `/api/` to Gunicorn. The backend waits for PostgreSQL health, runs `flask db upgrade`, then starts Gunicorn as a non-root user. PostgreSQL and uploaded documents use named persistent volumes. The Compose backend runs with `FLASK_CONFIG=production`; the demo seed script intentionally refuses production mode.
 
-## 📖 Engineering Documentation
-- [Domain Model](./docs/domain_model.md)
-- [Database Schema](./docs/database_design.md)
-- [Frontend State Architecture](./docs/frontend_state_architecture.md)
-- [Known Limitations](./docs/known_limitations.md)
+Stop the stack with `docker compose down`. To remove the local database and uploaded demo files as well, use `docker compose down -v` only when you intend to delete that development data.
 
----
+## Demo walkthrough
 
-**Release Version**: v1.0.0 (Engineering Freeze)
-**Author**: Pranali More
+1. In a development environment, set `FLASK_CONFIG=development` and run `python seed.py` from `backend` to create the demo portfolio. Set `SEED_ADMIN_PASSWORD`, `SEED_AGENT_A_PASSWORD`, `SEED_AGENT_B_PASSWORD`, `SEED_CUSTOMER_A_PASSWORD`, and `SEED_CUSTOMER_B_PASSWORD` before the first run to choose local demo credentials; otherwise the script prints generated temporary passwords once. Repeated runs preserve existing account passwords and do not duplicate seeded records.
+2. Sign in as an Admin to manage products, team accounts, customer assignment, audit activity, and platform reports.
+3. Sign in as an Agent to onboard customers, review KYC, issue policies for verified customers, and work portfolio or reassigned claims within the backend-provided scope.
+4. Sign in as a Customer to view policies, run a clearly labeled mock payment, retrieve a successful receipt, submit a covered incident, and attach claim evidence.
+
+## API overview
+
+All API routes are under `/api/v1`.
+
+| Area | Routes |
+| --- | --- |
+| Session | `POST /auth/register`, `/auth/login`, `/auth/activate`, `/auth/refresh`; `GET /auth/me` |
+| Staff | `GET/POST /users`; `PATCH /users/<id>/status` (Admin only) |
+| Customers | `GET/POST /customers`, `GET/PATCH /customers/<id>`, `POST /customers/<id>/activation-code`, `GET /customers/me` |
+| Products | `GET/POST /products`, `GET/PATCH /products/<id>` (writes Admin-only) |
+| Policies & payments | `GET/POST /policies`, policy cancel/renew routes, mock payment execute/list and successful receipt routes |
+| Claims & documents | `GET/POST /claims`, claim reassign/adjudicate routes, document upload/list/verify/download routes |
+| Audit & reports | `GET /audit-logs` (Admin-only); `GET /reports/dashboard` (Admin or Agent portfolio scope) |
+
+List APIs return `{ data, meta }` pagination envelopes. Dashboard monthly collections use PAID payment dates (cash received), in INR, and the UI charts distinguish approved, partially approved, rejected, and open claims.
+
+## Tests
+
+Backend tests:
+
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m flask --app app:create_app db check
+```
