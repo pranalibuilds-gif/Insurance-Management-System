@@ -4,9 +4,18 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db
-from app.models import Claim, Customer, Policy, PolicyProduct, User
+from app.models import (
+    Claim,
+    Customer,
+    Policy,
+    PolicyEndorsement,
+    PolicyProduct,
+    PolicyProductVersion,
+    User,
+)
 from app.models.enums import (
     ClaimReviewStatus,
     KycStatus,
@@ -15,6 +24,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.services.audit_service import AuditService
+from app.services.notification_service import NotificationService
 from app.utils.errors import (
     ConflictError,
     ForbiddenError,
@@ -117,6 +127,31 @@ def get_remaining_coverage_map(
 
 class PolicyService:
     @staticmethod
+    def get_policy_certificate_data(
+        policy_id: UUID, actor_user: User
+    ) -> tuple[Policy, PolicyProductVersion, Customer, list[PolicyEndorsement]]:
+        policy = get_accessible_policy(policy_id, actor_user)
+        if policy.status is PolicyStatus.PENDING_PAYMENT:
+            raise ConflictError(
+                "A certificate is unavailable before the policy is activated."
+            )
+        endorsements = db.session.execute(
+            select(PolicyEndorsement)
+            .where(PolicyEndorsement.policy_id == policy.id)
+            .order_by(
+                PolicyEndorsement.effective_at,
+                PolicyEndorsement.created_at,
+                PolicyEndorsement.id,
+            )
+        ).scalars().all()
+        return (
+            policy,
+            policy.product_version,
+            policy.customer,
+            endorsements,
+        )
+
+    @staticmethod
     def issue_policy(data: dict, actor_user: User) -> Policy:
         _require_staff(actor_user)
         try:
@@ -136,12 +171,20 @@ class PolicyService:
                 )
 
             product = db.session.execute(
-                select(PolicyProduct).where(
-                    PolicyProduct.id == data["product_id"]
-                )
+                select(PolicyProduct)
+                .where(PolicyProduct.id == data["product_id"])
+                .with_for_update()
             ).scalar_one_or_none()
             if product is None or not product.is_active:
                 raise NotFoundError("Active policy product not found.")
+            product_version = db.session.execute(
+                select(PolicyProductVersion).where(
+                    PolicyProductVersion.product_id == product.id,
+                    PolicyProductVersion.is_current.is_(True),
+                )
+            ).scalar_one_or_none()
+            if product_version is None:
+                raise ConflictError("The policy product has no current version.")
 
             override_fields = {
                 field: data[field]
@@ -165,15 +208,16 @@ class PolicyService:
             policy = Policy(
                 customer_id=customer.id,
                 product_id=product.id,
-                policy_type=product.policy_type,
+                product_version_id=product_version.id,
+                policy_type=product_version.policy_type,
                 coverage_amount=override_fields.get(
-                    "coverage_amount", product.coverage_amount
+                    "coverage_amount", product_version.coverage_amount
                 ),
                 premium_amount=override_fields.get(
-                    "premium_amount", product.base_premium
+                    "premium_amount", product_version.base_premium
                 ),
                 duration_days=override_fields.get(
-                    "duration_days", product.duration_days
+                    "duration_days", product_version.duration_days
                 ),
                 override_notes=override_notes.strip() if override_fields else None,
                 status=PolicyStatus.PENDING_PAYMENT,
@@ -188,6 +232,8 @@ class PolicyService:
                     "policy_number": policy.policy_number,
                     "customer_id": str(customer.id),
                     "product_id": str(product.id),
+                    "product_version_id": str(product_version.id),
+                    "product_version_number": product_version.version_number,
                     "coverage_amount": str(policy.coverage_amount),
                     "premium_amount": str(policy.premium_amount),
                     "duration_days": policy.duration_days,
@@ -195,6 +241,14 @@ class PolicyService:
                     "status": policy.status.value,
                 },
                 actor_user=actor_user,
+            )
+            NotificationService.notify(
+                customer.user_id,
+                "POLICY_ISSUED",
+                "Policy issued",
+                f"Policy {policy.policy_number} was issued and is awaiting payment.",
+                "Policy",
+                policy.id,
             )
             db.session.commit()
             return policy
@@ -210,7 +264,11 @@ class PolicyService:
         filters: dict, actor_user: User
     ) -> PaginationResult[Policy]:
         _require_policy_reader(actor_user)
-        statement = select(Policy).join(Policy.customer)
+        statement = (
+            select(Policy)
+            .options(selectinload(Policy.product_version))
+            .join(Policy.customer)
+        )
         if actor_user.role is UserRole.AGENT:
             statement = statement.where(
                 Customer.assigned_agent_id == actor_user.id
@@ -278,6 +336,26 @@ class PolicyService:
                 },
                 actor_user=actor_user,
             )
+            NotificationService.notify(
+                policy.customer.user_id,
+                "POLICY_CANCELLED",
+                "Policy cancelled",
+                f"Policy {policy.policy_number} was cancelled.",
+                "Policy",
+                policy.id,
+            )
+            if (
+                actor_user.role is UserRole.ADMIN
+                and policy.customer.assigned_agent_id is not None
+            ):
+                NotificationService.notify(
+                    policy.customer.assigned_agent_id,
+                    "POLICY_CANCELLED",
+                    "Portfolio policy cancelled",
+                    f"Policy {policy.policy_number} was cancelled.",
+                    "Policy",
+                    policy.id,
+                )
             db.session.commit()
             return policy
         except Exception:
@@ -308,23 +386,32 @@ class PolicyService:
                 raise ConflictError("This policy has already been renewed.")
 
             product = db.session.execute(
-                select(PolicyProduct).where(
-                    PolicyProduct.id == prior_policy.product_id
-                )
+                select(PolicyProduct)
+                .where(PolicyProduct.id == prior_policy.product_id)
+                .with_for_update()
             ).scalar_one_or_none()
             if product is None or not product.is_active:
                 raise ConflictError(
                     "The policy product is inactive and cannot be renewed."
                 )
+            product_version = db.session.execute(
+                select(PolicyProductVersion).where(
+                    PolicyProductVersion.product_id == product.id,
+                    PolicyProductVersion.is_current.is_(True),
+                )
+            ).scalar_one_or_none()
+            if product_version is None:
+                raise ConflictError("The policy product has no current version.")
 
             renewal = Policy(
                 customer_id=prior_policy.customer_id,
                 product_id=product.id,
+                product_version_id=product_version.id,
                 renewed_from_policy_id=prior_policy.id,
-                policy_type=product.policy_type,
-                coverage_amount=product.coverage_amount,
-                premium_amount=product.base_premium,
-                duration_days=product.duration_days,
+                policy_type=product_version.policy_type,
+                coverage_amount=product_version.coverage_amount,
+                premium_amount=product_version.base_premium,
+                duration_days=product_version.duration_days,
                 status=PolicyStatus.PENDING_PAYMENT,
             )
             db.session.add(renewal)
@@ -336,6 +423,8 @@ class PolicyService:
                 changes={
                     "policy_number": renewal.policy_number,
                     "renewed_from_policy_id": str(prior_policy.id),
+                    "product_version_id": str(product_version.id),
+                    "product_version_number": product_version.version_number,
                     "coverage_amount": str(renewal.coverage_amount),
                     "premium_amount": str(renewal.premium_amount),
                     "duration_days": renewal.duration_days,

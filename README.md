@@ -80,12 +80,17 @@ All API routes are under `/api/v1`.
 | Session | `POST /auth/register`, `/auth/login`, `/auth/activate`, `/auth/refresh`; `GET /auth/me` |
 | Staff | `GET/POST /users`; `PATCH /users/<id>/status` (Admin only) |
 | Customers | `GET/POST /customers`, `GET/PATCH /customers/<id>`, `POST /customers/<id>/activation-code`, `GET /customers/me` |
-| Products | `GET/POST /products`, `GET/PATCH /products/<id>` (writes Admin-only) |
-| Policies & payments | `GET/POST /policies`, policy cancel/renew routes, mock payment execute/list and successful receipt routes |
+| Products | `GET/POST /products`, `GET/PATCH /products/<id>`, `GET /products/<id>/versions` (writes Admin-only) |
+| Policies & payments | `GET/POST /policies`, policy cancel/renew routes, `GET /policies/<id>/certificate.pdf`, `POST/GET /policies/<id>/endorsements` (Admin writes; reads follow policy scope), mock payment execute/list and successful JSON/PDF receipt routes |
 | Claims & documents | `GET/POST /claims`, claim reassign/adjudicate routes, document upload/list/verify/download routes |
-| Audit & reports | `GET /audit-logs` (Admin-only); `GET /reports/dashboard` (Admin or Agent portfolio scope) |
+| Notifications | `GET /notifications` (paginated with unread count), `PATCH /notifications/<id>/read`, `POST /notifications/read-all` |
+| Audit & reports | `GET /audit-logs` (Admin-only); `GET /reports/dashboard` (Admin or Agent portfolio scope); `GET /reports/exports/payments.csv` and `/reports/exports/claims.csv` (Admin global, Agent scoped; 30-day default window) |
 
-List APIs return `{ data, meta }` pagination envelopes. Dashboard monthly collections use PAID payment dates (cash received), in INR, and the UI charts distinguish approved, partially approved, rejected, and open claims.
+Paginated list APIs return `{ data, meta }` envelopes. Dashboard monthly collections use PAID payment dates (cash received), in INR, and the UI charts distinguish approved, partially approved, rejected, and open claims.
+
+Commercial product-term edits create immutable versions. Policy responses include `product_version_id` and `product_version_number`; issuance and renewal pin the current version. Product-version history is visible to Admins, Agents, and Customers for active products, and Admins only for inactive products.
+
+The React workspace includes product version history, scoped policy endorsement history with Admin-only amendments, authenticated on-demand PDF certificate and receipt downloads, and a notification center with unread counts and 60-second polling. Admins and Agents can download bounded-range payment and claims CSV exports from the dashboard; export columns are sanitized for spreadsheet formula injection.
 
 ## Tests
 

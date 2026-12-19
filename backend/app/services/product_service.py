@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import PolicyProduct, User
+from app.models import PolicyProduct, PolicyProductVersion, User
 from app.models.enums import PolicyType, UserRole
 from app.services.audit_service import AuditService
 from app.utils.errors import ConflictError, ForbiddenError, NotFoundError
@@ -47,6 +47,17 @@ class ProductService:
             )
             db.session.add(product)
             db.session.flush()
+            version = PolicyProductVersion(
+                product_id=product.id,
+                version_number=1,
+                policy_type=product.policy_type,
+                coverage_amount=product.coverage_amount,
+                base_premium=product.base_premium,
+                duration_days=product.duration_days,
+                is_current=True,
+                created_by_user_id=actor_user.id,
+            )
+            db.session.add(version)
             AuditService.log(
                 action="POLICY_PRODUCT_CREATED",
                 entity_type="PolicyProduct",
@@ -120,6 +131,19 @@ class ProductService:
         return product
 
     @staticmethod
+    def list_product_versions(
+        product_id: UUID, actor_user: User
+    ) -> list[PolicyProductVersion]:
+        ProductService.get_product(product_id, actor_user)
+        return list(
+            db.session.execute(
+                select(PolicyProductVersion)
+                .where(PolicyProductVersion.product_id == product_id)
+                .order_by(PolicyProductVersion.version_number)
+            ).scalars()
+        )
+
+    @staticmethod
     def update_product(
         product_id: UUID, data: dict, actor_user: User
     ) -> PolicyProduct:
@@ -133,6 +157,33 @@ class ProductService:
             if product is None:
                 raise NotFoundError("Policy product not found.")
 
+            current_version = db.session.execute(
+                select(PolicyProductVersion)
+                .where(
+                    PolicyProductVersion.product_id == product.id,
+                    PolicyProductVersion.is_current.is_(True),
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if current_version is None:
+                raise ConflictError("The product has no current version.")
+
+            commercial_fields = (
+                "policy_type",
+                "coverage_amount",
+                "base_premium",
+                "duration_days",
+            )
+            commercial_change = any(
+                field in data
+                and (
+                    PolicyType(data[field])
+                    if field == "policy_type"
+                    else data[field]
+                )
+                != getattr(current_version, field)
+                for field in commercial_fields
+            )
             changes = {}
             for field, value in data.items():
                 previous = getattr(product, field)
@@ -148,6 +199,25 @@ class ProductService:
                         "after": _audit_value(value),
                     }
                     setattr(product, field, value)
+
+            if commercial_change:
+                current_version.is_current = False
+                db.session.flush()
+                next_version = PolicyProductVersion(
+                    product_id=product.id,
+                    version_number=current_version.version_number + 1,
+                    policy_type=product.policy_type,
+                    coverage_amount=product.coverage_amount,
+                    base_premium=product.base_premium,
+                    duration_days=product.duration_days,
+                    is_current=True,
+                    created_by_user_id=actor_user.id,
+                )
+                db.session.add(next_version)
+                changes["version_number"] = {
+                    "before": current_version.version_number,
+                    "after": next_version.version_number,
+                }
 
             if changes:
                 db.session.flush()

@@ -17,6 +17,7 @@ import {
   IndianRupee,
   Clock3,
   FileCheck2,
+  FileDown,
   ShieldCheck,
   Users,
 } from 'lucide-react'
@@ -101,6 +102,14 @@ export function DashboardPage() {
   const [claims, setClaims] = useState<Claim[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [exportBusy, setExportBusy] = useState(false)
+  const [paymentStatus, setPaymentStatus] = useState('')
+  const [exportDates, setExportDates] = useState(() => {
+    const toDate = new Date().toISOString().slice(0, 10)
+    const [year, month, day] = toDate.split('-').map(Number)
+    const from = new Date(Date.UTC(year, month - 1, day) - 30 * 86_400_000)
+    return { fromDate: from.toISOString().slice(0, 10), toDate }
+  })
 
   useEffect(() => {
     let active = true
@@ -181,6 +190,35 @@ export function DashboardPage() {
       ],
     }
   }, [summary])
+
+  async function exportReport(kind: 'payments' | 'claims') {
+    const { fromDate, toDate } = exportDates
+    const span = (Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / 86_400_000
+    if (!fromDate || !toDate || span < 0 || span > 366) {
+      setError('Choose a valid date range of no more than 366 days.')
+      return
+    }
+    setExportBusy(true)
+    setError('')
+    try {
+      const params = {
+        from_date: fromDate,
+        to_date: toDate,
+        ...(kind === 'payments' && paymentStatus && {
+          payment_status: paymentStatus,
+        }),
+      }
+      if (kind === 'payments') {
+        await reportsApi.exportPaymentsCsv(params)
+      } else {
+        await reportsApi.exportClaimsCsv(params)
+      }
+    } catch (reason) {
+      setError(getApiError(reason))
+    } finally {
+      setExportBusy(false)
+    }
+  }
 
   if (!user) return null
   if (loading) return <LoadingState label="Loading your insurance overview" />
@@ -290,6 +328,22 @@ export function DashboardPage() {
         <div className="flex gap-2">
           <Link className="btn-secondary" to="/app/claims"><FileCheck2 size={16} /> Review claims</Link>
           {user.role === 'ADMIN' && <Link className="btn-primary" to="/app/customers"><Users size={16} /> Add customer</Link>}
+        </div>
+      </section>
+
+      <section className="panel flex flex-col gap-4 p-5 sm:p-6">
+        <div>
+          <h3 className="font-bold text-slate-900">Financial and claims exports</h3>
+          <p className="mt-1 text-xs text-slate-500">Choose a date range up to 366 days. Exports follow your {user.role === 'ADMIN' ? 'global' : 'assigned portfolio'} access.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="block"><span className="field-label">From date</span><input className="field" max={exportDates.toDate} onChange={(event) => setExportDates((current) => ({ ...current, fromDate: event.target.value }))} type="date" value={exportDates.fromDate} /></label>
+          <label className="block"><span className="field-label">To date</span><input className="field" min={exportDates.fromDate} onChange={(event) => setExportDates((current) => ({ ...current, toDate: event.target.value }))} type="date" value={exportDates.toDate} /></label>
+          <label className="block"><span className="field-label">Payment status</span><select className="field" onChange={(event) => setPaymentStatus(event.target.value)} value={paymentStatus}><option value="">All statuses</option><option value="PAID">Paid</option><option value="FAILED">Failed</option></select></label>
+          <div className="flex items-end gap-2">
+            <button className="btn-secondary w-full" disabled={exportBusy} onClick={() => void exportReport('payments')} type="button"><FileDown size={15} /> Payments CSV</button>
+            <button className="btn-primary w-full" disabled={exportBusy} onClick={() => void exportReport('claims')} type="button"><FileDown size={15} /> Claims CSV</button>
+          </div>
         </div>
       </section>
 

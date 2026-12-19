@@ -13,6 +13,7 @@ from app.models import (
     Document,
     Policy,
     PolicyProduct,
+    PolicyProductVersion,
     User,
 )
 from app.models.enums import (
@@ -80,10 +81,22 @@ def _create_world(unassigned=False, coverage=Decimal("500000.00")):
     )
     db.session.add_all([customer, other_customer, product])
     db.session.flush()
+    product_version = PolicyProductVersion(
+        product_id=product.id,
+        version_number=1,
+        policy_type=product.policy_type,
+        coverage_amount=product.coverage_amount,
+        base_premium=product.base_premium,
+        duration_days=product.duration_days,
+        is_current=True,
+    )
+    db.session.add(product_version)
+    db.session.flush()
     now = datetime.now(timezone.utc)
     policy = Policy(
         customer_id=customer.id,
         product_id=product.id,
+        product_version_id=product_version.id,
         policy_type=PolicyType.HEALTH,
         coverage_amount=coverage,
         premium_amount=Decimal("1000.00"),
@@ -95,6 +108,7 @@ def _create_world(unassigned=False, coverage=Decimal("500000.00")):
     other_policy = Policy(
         customer_id=other_customer.id,
         product_id=product.id,
+        product_version_id=product_version.id,
         policy_type=PolicyType.HEALTH,
         coverage_amount=coverage,
         premium_amount=Decimal("1000.00"),
@@ -114,6 +128,7 @@ def _create_world(unassigned=False, coverage=Decimal("500000.00")):
         "customer": customer,
         "other_customer": other_customer,
         "product": product,
+        "product_version": product_version,
         "policy": policy,
         "other_policy": other_policy,
     }
@@ -342,6 +357,7 @@ def test_claim_submission_rejects_pending_policy_and_honors_cancellation_cutoff(
     pending = Policy(
         customer_id=world["customer"].id,
         product_id=world["product"].id,
+        product_version_id=world["product_version"].id,
         policy_type=PolicyType.HEALTH,
         coverage_amount=Decimal("500000.00"),
         premium_amount=Decimal("1000.00"),
@@ -358,6 +374,7 @@ def test_claim_submission_rejects_pending_policy_and_honors_cancellation_cutoff(
     cancelled_policy = Policy(
         customer_id=world["customer"].id,
         product_id=world["product"].id,
+        product_version_id=world["product_version"].id,
         policy_type=PolicyType.HEALTH,
         coverage_amount=Decimal("500000.00"),
         premium_amount=Decimal("1000.00"),
@@ -628,6 +645,7 @@ def test_partial_approval_is_capped_by_remaining_coverage_and_rejection_is_zero(
     rejection_policy = Policy(
         customer_id=world["customer"].id,
         product_id=world["product"].id,
+        product_version_id=world["product_version"].id,
         policy_type=PolicyType.HEALTH,
         coverage_amount=Decimal("100.00"),
         premium_amount=Decimal("1000.00"),

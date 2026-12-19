@@ -1,5 +1,7 @@
-from datetime import date, datetime, time, timezone
-from decimal import Decimal, ROUND_HALF_UP
+import csv
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from io import StringIO
 
 from sqlalchemy import and_, case, func, or_, select
 
@@ -11,6 +13,7 @@ from app.models.enums import (
     PolicyStatus,
     UserRole,
 )
+from app.schemas.report_schema import sanitize_csv_cell
 from app.utils.errors import ForbiddenError, UnprocessableEntityError
 
 _POLICY_STATUS_KEYS = (
@@ -38,6 +41,130 @@ def _money(value: Decimal | None) -> str:
 
 
 class ReportService:
+    @staticmethod
+    def export_payments_csv(filters: dict, actor_user: User) -> str:
+        _require_csv_export_access(actor_user)
+        from_at, to_exclusive = _export_bounds(filters)
+        statement = (
+            select(PremiumPayment, Policy, Customer)
+            .join(PremiumPayment.policy)
+            .join(Policy.customer)
+        )
+        if actor_user.role is UserRole.AGENT:
+            statement = statement.where(
+                Customer.assigned_agent_id == actor_user.id
+            )
+
+        payment_status = filters.get("payment_status")
+        if payment_status == PaymentStatus.PAID.value:
+            statement = statement.where(
+                PremiumPayment.payment_status == PaymentStatus.PAID,
+                PremiumPayment.payment_date >= from_at,
+                PremiumPayment.payment_date < to_exclusive,
+            )
+        elif payment_status == PaymentStatus.FAILED.value:
+            statement = statement.where(
+                PremiumPayment.payment_status == PaymentStatus.FAILED,
+                PremiumPayment.created_at >= from_at,
+                PremiumPayment.created_at < to_exclusive,
+            )
+        else:
+            statement = statement.where(
+                or_(
+                    and_(
+                        PremiumPayment.payment_status == PaymentStatus.PAID,
+                        PremiumPayment.payment_date >= from_at,
+                        PremiumPayment.payment_date < to_exclusive,
+                    ),
+                    and_(
+                        PremiumPayment.payment_status == PaymentStatus.FAILED,
+                        PremiumPayment.created_at >= from_at,
+                        PremiumPayment.created_at < to_exclusive,
+                    ),
+                )
+            )
+        statement = statement.order_by(
+            PremiumPayment.created_at.desc(), PremiumPayment.id
+        )
+        rows = db.session.execute(statement).all()
+        return _csv_document(
+            (
+                "transaction_ref",
+                "policy_number",
+                "customer_name",
+                "customer_email",
+                "payment_status",
+                "amount_inr",
+                "payment_date",
+                "created_at",
+            ),
+            (
+                (
+                    payment.transaction_ref,
+                    policy.policy_number,
+                    customer.name,
+                    customer.email,
+                    payment.payment_status.value,
+                    payment.amount,
+                    _csv_timestamp(payment.payment_date),
+                    _csv_timestamp(payment.created_at),
+                )
+                for payment, policy, customer in rows
+            ),
+        )
+
+    @staticmethod
+    def export_claims_csv(filters: dict, actor_user: User) -> str:
+        _require_csv_export_access(actor_user)
+        from_at, to_exclusive = _export_bounds(filters)
+        statement = (
+            select(Claim, Policy)
+            .join(Claim.policy)
+            .join(Policy.customer)
+            .where(
+                Claim.created_at >= from_at,
+                Claim.created_at < to_exclusive,
+            )
+        )
+        if actor_user.role is UserRole.AGENT:
+            statement = statement.where(
+                or_(
+                    Customer.assigned_agent_id == actor_user.id,
+                    Claim.assigned_agent_id == actor_user.id,
+                )
+            )
+        statement = statement.order_by(Claim.created_at.desc(), Claim.id)
+        rows = db.session.execute(statement).all()
+        return _csv_document(
+            (
+                "claim_number",
+                "policy_number",
+                "assignment_status",
+                "review_status",
+                "claimed_amount_inr",
+                "approved_amount_inr",
+                "incident_at",
+                "resolved_at",
+                "created_at",
+                "reason",
+            ),
+            (
+                (
+                    claim.claim_number,
+                    policy.policy_number,
+                    claim.assignment_status.value,
+                    claim.review_status.value,
+                    claim.claimed_amount,
+                    claim.approved_amount,
+                    _csv_timestamp(claim.incident_at),
+                    _csv_timestamp(claim.resolved_at),
+                    _csv_timestamp(claim.created_at),
+                    claim.reason,
+                )
+                for claim, policy in rows
+            ),
+        )
+
     @staticmethod
     def get_dashboard_summary(
         actor_user: User, months: int = 6
@@ -240,6 +367,42 @@ class ReportService:
                 for outcome in outcomes.values()
             ],
         }
+
+
+def _require_csv_export_access(actor_user: User) -> None:
+    if not actor_user.is_active or actor_user.role not in (
+        UserRole.ADMIN,
+        UserRole.AGENT,
+    ):
+        raise ForbiddenError("Administrator or Agent export access is required.")
+
+
+def _export_bounds(filters: dict) -> tuple[datetime, datetime]:
+    from_date = filters["from_date"]
+    to_date = filters["to_date"]
+    return (
+        datetime.combine(from_date, time.min, tzinfo=timezone.utc),
+        datetime.combine(
+            to_date + timedelta(days=1), time.min, tzinfo=timezone.utc
+        ),
+    )
+
+
+def _csv_timestamp(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _csv_document(headers: tuple[str, ...], rows) -> str:
+    output = StringIO(newline="")
+    writer = csv.writer(output, dialect="excel", lineterminator="\r\n")
+    writer.writerow(headers)
+    for row in rows:
+        writer.writerow(sanitize_csv_cell(value) for value in row)
+    return output.getvalue()
 
 
 def _utc_month_expression():

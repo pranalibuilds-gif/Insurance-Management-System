@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 from marshmallow import ValidationError
 
 from app.models.enums import UserRole
@@ -11,6 +11,7 @@ from app.schemas.payment_schema import (
     PremiumPaymentResponseSchema,
 )
 from app.services.payment_service import PaymentService
+from app.services.pdf_service import generate_payment_receipt_pdf
 from app.utils.decorators import get_current_user, role_required
 from app.utils.errors import BadRequestError
 from app.utils.schema_validation import load_payload
@@ -64,3 +65,18 @@ def list_policy_payments(policy_id: UUID):
 def get_payment_receipt(payment_id: UUID):
     receipt = PaymentService.get_receipt(payment_id, get_current_user())
     return jsonify({"data": PaymentReceiptSchema().dump(receipt)}), 200
+
+
+@payments_bp.get("/<uuid:payment_id>/receipt.pdf")
+@role_required(UserRole.ADMIN, UserRole.AGENT, UserRole.CUSTOMER)
+def download_payment_receipt(payment_id: UUID):
+    payment, policy, customer = PaymentService.get_receipt_records(
+        payment_id, get_current_user()
+    )
+    pdf = generate_payment_receipt_pdf(payment, policy, customer)
+    return send_file(
+        pdf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=f"{payment.transaction_ref}-receipt.pdf",
+    )

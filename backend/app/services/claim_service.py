@@ -15,6 +15,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.services.audit_service import AuditService
+from app.services.notification_service import NotificationService
 from app.services.policy_service import get_remaining_coverage_map
 from app.utils.errors import (
     ConflictError,
@@ -141,6 +142,31 @@ class ClaimService:
                 },
                 actor_user=actor_user,
             )
+            if assigned_agent_id is not None:
+                NotificationService.notify(
+                    assigned_agent_id,
+                    "CLAIM_SUBMITTED",
+                    "Claim submitted",
+                    f"Claim {claim.claim_number} was submitted for review.",
+                    "Claim",
+                    claim.id,
+                )
+            else:
+                admin_ids = db.session.execute(
+                    select(User.id).where(
+                        User.role == UserRole.ADMIN,
+                        User.is_active.is_(True),
+                    )
+                ).scalars()
+                for admin_id in admin_ids:
+                    NotificationService.notify(
+                        admin_id,
+                        "CLAIM_SUBMITTED",
+                        "Unassigned claim submitted",
+                        f"Claim {claim.claim_number} needs assignment.",
+                        "Claim",
+                        claim.id,
+                    )
             db.session.commit()
             return claim
         except IntegrityError as error:
@@ -265,6 +291,15 @@ class ClaimService:
                 },
                 actor_user=actor_user,
             )
+            if previous_agent_id != agent.id:
+                NotificationService.notify(
+                    agent.id,
+                    "CLAIM_REASSIGNED",
+                    "Claim assigned to you",
+                    f"Claim {claim.claim_number} was assigned to you.",
+                    "Claim",
+                    claim.id,
+                )
             db.session.commit()
             return claim
         except IntegrityError as error:
@@ -310,6 +345,7 @@ class ClaimService:
             reviewer_remarks = data.get("reviewer_remarks")
             if _is_terminal(claim.review_status):
                 raise ConflictError("Resolved claims cannot be adjudicated again.")
+            previous_review_status = claim.review_status
 
             if new_status is ClaimReviewStatus.UNDER_REVIEW:
                 if claim.review_status is not ClaimReviewStatus.SUBMITTED:
@@ -394,6 +430,18 @@ class ClaimService:
                 },
                 actor_user=actor_user,
             )
+            if (
+                _is_terminal(new_status)
+                and new_status is not previous_review_status
+            ):
+                NotificationService.notify(
+                    claim.policy.customer.user_id,
+                    "CLAIM_ADJUDICATED",
+                    "Claim decision recorded",
+                    f"Claim {claim.claim_number} has been adjudicated.",
+                    "Claim",
+                    claim.id,
+                )
             db.session.commit()
             return claim
         except IntegrityError as error:

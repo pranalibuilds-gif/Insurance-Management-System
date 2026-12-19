@@ -10,6 +10,7 @@ from app.extensions import db
 from app.models import Claim, Customer, Document, User
 from app.models.enums import DocumentType, UserRole, VerificationStatus
 from app.services.audit_service import AuditService
+from app.services.notification_service import NotificationService
 from app.services.storage_service import (
     MAX_FILE_SIZE_BYTES,
     LocalDiskStorageProvider,
@@ -275,6 +276,25 @@ class DocumentService:
                 },
                 actor_user=actor_user,
             )
+            if old_status is not new_status:
+                event_type = (
+                    "DOCUMENT_VERIFIED"
+                    if new_status is VerificationStatus.VERIFIED
+                    else "DOCUMENT_REJECTED"
+                )
+                NotificationService.notify(
+                    document.customer.user_id,
+                    event_type,
+                    (
+                        "Document verified"
+                        if new_status is VerificationStatus.VERIFIED
+                        else "Document rejected"
+                    ),
+                    f"Document {document.file_name} was "
+                    f"{new_status.value.lower()}.",
+                    "Document",
+                    document.id,
+                )
             db.session.commit()
             return document
         except Exception:

@@ -55,11 +55,26 @@ export interface PolicyProduct {
   created_at: string
 }
 
+export interface PolicyProductVersion {
+  id: string
+  product_id: string
+  version_number: number
+  policy_type: PolicyType
+  coverage_amount: string
+  base_premium: string
+  duration_days: number
+  is_current: boolean
+  created_by_user_id: string | null
+  created_at: string
+}
+
 export interface Policy {
   id: string
   policy_number: string
   customer_id: string
   product_id: string
+  product_version_id: string
+  product_version_number: number
   renewed_from_policy_id: string | null
   policy_type: PolicyType
   coverage_amount: string
@@ -72,6 +87,25 @@ export interface Policy {
   end_date: string | null
   cancelled_at: string | null
   remaining_coverage: string
+  created_at: string
+}
+
+export interface PolicyTerms {
+  coverage_amount: string
+  end_date: string
+  duration_days: number
+}
+
+export interface PolicyEndorsement {
+  id: string
+  endorsement_number: string
+  policy_id: string
+  endorsement_type: 'COVERAGE_CHANGE' | 'DURATION_EXTENSION' | 'COMBINED'
+  previous_terms: PolicyTerms
+  new_terms: PolicyTerms
+  reason: string
+  effective_at: string
+  created_by_user_id: string
   created_at: string
 }
 
@@ -232,6 +266,27 @@ export interface AuditLog {
   entity_id: string
   changes: Record<string, unknown>
   created_at: string
+}
+
+export interface NotificationItem {
+  id: string
+  event_type: string
+  title: string
+  message: string
+  entity_type: string | null
+  entity_id: string | null
+  is_read: boolean
+  read_at: string | null
+  created_at: string
+}
+
+export interface NotificationMeta extends PaginationMeta {
+  unread_count: number
+}
+
+export interface NotificationPage {
+  items: NotificationItem[]
+  meta: NotificationMeta
 }
 
 export interface Page<T> {

@@ -75,6 +75,10 @@ class PolicyResponseSchema(Schema):
     policy_number = fields.String(dump_only=True)
     customer_id = fields.UUID(dump_only=True)
     product_id = fields.UUID(dump_only=True)
+    product_version_id = fields.UUID(dump_only=True)
+    product_version_number = fields.Method(
+        "get_product_version_number", dump_only=True
+    )
     renewed_from_policy_id = fields.UUID(dump_only=True, allow_none=True)
     policy_type = fields.Function(
         lambda policy: policy.policy_type.value, dump_only=True
@@ -95,3 +99,6 @@ class PolicyResponseSchema(Schema):
 
     def get_remaining_coverage(self, policy) -> str:
         return str(self._remaining_coverage.get(policy.id, Decimal("0.00")))
+
+    def get_product_version_number(self, policy) -> int:
+        return policy.product_version.version_number

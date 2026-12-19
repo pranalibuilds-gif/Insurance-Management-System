@@ -1,8 +1,8 @@
 from flask import Flask, jsonify
 
 from app.config import BaseConfig, load_config
-from app.utils.errors import register_error_handlers
 from app.extensions import bcrypt, cors, db, jwt, migrate
+from app.utils.errors import register_error_handlers
 
 
 def create_app(config_name: str | type[BaseConfig] | None = None) -> Flask:
@@ -21,11 +21,12 @@ def create_app(config_name: str | type[BaseConfig] | None = None) -> Flask:
         supports_credentials=True,
     )
 
-    from app.routes.auth import auth_bp
     from app.routes.audit import audit_bp
+    from app.routes.auth import auth_bp
     from app.routes.claims import claims_bp
     from app.routes.customers import customers_bp
     from app.routes.documents import documents_bp
+    from app.routes.notifications import notifications_bp
     from app.routes.payments import payments_bp
     from app.routes.policies import policies_bp
     from app.routes.products import products_bp
@@ -39,6 +40,7 @@ def create_app(config_name: str | type[BaseConfig] | None = None) -> Flask:
     app.register_blueprint(claims_bp)
     app.register_blueprint(customers_bp)
     app.register_blueprint(documents_bp)
+    app.register_blueprint(notifications_bp)
     app.register_blueprint(policies_bp)
     app.register_blueprint(payments_bp)
     app.register_blueprint(products_bp)

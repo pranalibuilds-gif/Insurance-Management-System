@@ -12,6 +12,7 @@ from app.models.enums import PolicyType
 
 if TYPE_CHECKING:
     from app.models.policy import Policy
+    from app.models.product_version import PolicyProductVersion
 
 
 class PolicyProduct(UUIDPrimaryKey, CreatedAt, db.Model):
@@ -47,4 +48,7 @@ class PolicyProduct(UUIDPrimaryKey, CreatedAt, db.Model):
 
     policies: Mapped[list[Policy]] = relationship(
         "Policy", back_populates="product"
+    )
+    versions: Mapped[list[PolicyProductVersion]] = relationship(
+        "PolicyProductVersion", back_populates="product", order_by="PolicyProductVersion.version_number"
     )

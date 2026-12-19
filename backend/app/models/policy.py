@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from app.models.document import Document
     from app.models.payment import PremiumPayment
     from app.models.product import PolicyProduct
+    from app.models.product_version import PolicyProductVersion
 
 
 def _policy_number() -> str:
@@ -52,6 +53,7 @@ class Policy(UUIDPrimaryKey, CreatedAt, db.Model):
         ),
         Index("ix_policies_customer_id_status", "customer_id", "status"),
         Index("ix_policies_product_id", "product_id"),
+        Index("ix_policies_product_version_id", "product_version_id"),
     )
 
     policy_number: Mapped[str] = mapped_column(
@@ -62,6 +64,10 @@ class Policy(UUIDPrimaryKey, CreatedAt, db.Model):
     )
     product_id: Mapped[UUID] = mapped_column(
         ForeignKey("policy_products.id", ondelete="RESTRICT"), nullable=False
+    )
+    product_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("policy_product_versions.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     renewed_from_policy_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("policies.id", ondelete="RESTRICT")
@@ -103,6 +109,9 @@ class Policy(UUIDPrimaryKey, CreatedAt, db.Model):
     customer: Mapped[Customer] = relationship("Customer", back_populates="policies")
     product: Mapped[PolicyProduct] = relationship(
         "PolicyProduct", back_populates="policies"
+    )
+    product_version: Mapped[PolicyProductVersion] = relationship(
+        "PolicyProductVersion", back_populates="policies"
     )
     renewed_from: Mapped[Policy | None] = relationship(
         "Policy", remote_side="Policy.id", back_populates="renewals"

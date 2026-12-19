@@ -2,7 +2,6 @@ import { useState } from 'react'
 import {
   Activity,
   BadgeCheck,
-  Bell,
   BriefcaseBusiness,
   ChevronDown,
   ClipboardList,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
+import { NotificationCenter } from './NotificationCenter'
 import type { UserRole } from '../types/domain'
 
 const NAV_ITEMS: Array<{
@@ -165,10 +165,7 @@ export function DashboardLayout() {
             <span className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 sm:inline-flex">
               <span className="size-1.5 rounded-full bg-emerald-500" /> Secure session
             </span>
-            <button aria-label="Notifications" className="relative rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50" type="button">
-              <Bell size={17} />
-              <span className="absolute right-2 top-2 size-1.5 rounded-full bg-indigo-500" />
-            </button>
+            <NotificationCenter />
             <span className="hidden size-9 place-items-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700 sm:grid">{initials}</span>
           </div>
         </header>

@@ -9,6 +9,7 @@ from app.schemas.product_schema import (
     PolicyProductListQuerySchema,
     PolicyProductResponseSchema,
     PolicyProductUpdateSchema,
+    PolicyProductVersionResponseSchema,
 )
 from app.services.product_service import ProductService
 from app.utils.decorators import get_current_user, role_required
@@ -57,6 +58,17 @@ def create_product():
 def get_product(product_id: UUID):
     product = ProductService.get_product(product_id, get_current_user())
     return jsonify({"data": PolicyProductResponseSchema().dump(product)}), 200
+
+
+@products_bp.get("/<uuid:product_id>/versions")
+@role_required(UserRole.ADMIN, UserRole.AGENT, UserRole.CUSTOMER)
+def list_product_versions(product_id: UUID):
+    versions = ProductService.list_product_versions(
+        product_id, get_current_user()
+    )
+    return jsonify(
+        {"data": PolicyProductVersionResponseSchema(many=True).dump(versions)}
+    ), 200
 
 
 @products_bp.patch("/<uuid:product_id>")

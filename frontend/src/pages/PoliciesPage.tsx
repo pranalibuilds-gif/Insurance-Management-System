@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowUpRight,
   CreditCard,
+  FileDown,
   FileText,
+  History,
   Plus,
   Printer,
   RefreshCw,
@@ -28,6 +30,7 @@ import {
   type PaginationMeta,
   type PaymentReceipt,
   type Policy,
+  type PolicyEndorsement,
   type PolicyProduct,
 } from '../types/domain'
 
@@ -36,7 +39,7 @@ const EMPTY_META: PaginationMeta = { total: 0, page: 1, per_page: 20, pages: 0 }
 type PolicyAction =
   | { kind: 'payment'; policy: Policy }
   | { kind: 'cancel'; policy: Policy }
-  | { kind: 'receipt'; receipt: PaymentReceipt }
+  | { kind: 'receipt'; receipt: PaymentReceipt; paymentId: string }
 
 export function PoliciesPage() {
   const { user } = useAuth()
@@ -52,6 +55,9 @@ export function PoliciesPage() {
   const [notice, setNotice] = useState('')
   const [issueOpen, setIssueOpen] = useState(false)
   const [action, setAction] = useState<PolicyAction | null>(null)
+  const [endorsementPolicy, setEndorsementPolicy] = useState<Policy | null>(null)
+  const [endorsements, setEndorsements] = useState<PolicyEndorsement[]>([])
+  const [endorsementsLoading, setEndorsementsLoading] = useState(false)
 
   const loadPolicies = useCallback(async () => {
     try {
@@ -138,7 +144,7 @@ export function PoliciesPage() {
       setAction(null)
       if (payment.payment_status === 'PAID') {
         const receipt = await paymentsApi.receipt(payment.id)
-        setAction({ kind: 'receipt', receipt })
+        setAction({ kind: 'receipt', receipt, paymentId: payment.id })
         setNotice('Payment simulation succeeded. Policy coverage is now active.')
       } else {
         setNotice('Payment simulation returned FAILED. No coverage has started; you can retry.')
@@ -182,6 +188,96 @@ export function PoliciesPage() {
     }
   }
 
+  async function showEndorsements(policy: Policy) {
+    setEndorsementPolicy(policy)
+    setEndorsements([])
+    setError('')
+    setEndorsementsLoading(true)
+    try {
+      const result = await policiesApi.listEndorsements(policy.id)
+      setEndorsements(
+        result.items.sort(
+          (left, right) =>
+            new Date(left.effective_at).getTime() -
+            new Date(right.effective_at).getTime(),
+        ),
+      )
+    } catch (reason) {
+      setError(getApiError(reason))
+    } finally {
+      setEndorsementsLoading(false)
+    }
+  }
+
+  async function createEndorsement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!endorsementPolicy) return
+    const form = new FormData(event.currentTarget)
+    const changeKind = String(form.get('change_kind'))
+    const coverage = String(form.get('new_coverage_amount') ?? '').trim()
+    const duration = String(form.get('new_duration_days') ?? '').trim()
+    const endDate = String(form.get('new_end_date') ?? '').trim()
+    const reason = String(form.get('reason') ?? '').trim()
+    if (!coverage && !duration && !endDate) {
+      setError('Enter at least one term to change.')
+      return
+    }
+    if (changeKind === 'duration' && !duration) {
+      setError('Enter the new policy duration.')
+      return
+    }
+    if (changeKind === 'end_date' && !endDate) {
+      setError('Enter the new coverage end date.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await policiesApi.createEndorsement(endorsementPolicy.id, {
+        ...(coverage && { new_coverage_amount: coverage }),
+        ...(changeKind === 'duration' && {
+          new_duration_days: Number(duration),
+        }),
+        ...(changeKind === 'end_date' && {
+          new_end_date: new Date(endDate).toISOString(),
+        }),
+        reason,
+      })
+      setNotice(`Policy ${endorsementPolicy.policy_number} was endorsed.`)
+      const updated = await policiesApi.listEndorsements(endorsementPolicy.id)
+      setEndorsements(
+        updated.items.sort(
+          (left, right) =>
+            new Date(left.effective_at).getTime() -
+            new Date(right.effective_at).getTime(),
+        ),
+      )
+      await loadPolicies()
+    } catch (reasonValue) {
+      setError(getApiError(reasonValue))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function downloadCertificate(policy: Policy) {
+    setError('')
+    try {
+      await policiesApi.downloadCertificatePdf(policy.id, policy.policy_number)
+    } catch (reason) {
+      setError(getApiError(reason))
+    }
+  }
+
+  async function downloadReceipt(paymentId: string, transactionRef: string) {
+    setError('')
+    try {
+      await paymentsApi.downloadReceiptPdf(paymentId, transactionRef)
+    } catch (reason) {
+      setError(getApiError(reason))
+    }
+  }
+
   const canIssue = user?.role === 'ADMIN' || user?.role === 'AGENT'
 
   return (
@@ -210,11 +306,11 @@ export function PoliciesPage() {
       {loading ? <LoadingState label="Loading policies" /> : policies.length ? (
         <section className="panel overflow-hidden">
           <div className="mobile-scroll">
-            <table className="w-full min-w-[900px]">
+            <table className="w-full min-w-[1120px]">
               <thead><tr><th className="table-head px-5 py-3">Policy</th><th className="table-head px-5 py-3">Coverage / premium</th><th className="table-head px-5 py-3">Coverage period</th><th className="table-head px-5 py-3">Remaining cover</th><th className="table-head px-5 py-3">Status</th><th className="table-head px-5 py-3">Actions</th></tr></thead>
               <tbody>{policies.map((policy) => (
                 <tr className="hover:bg-slate-50/70" key={policy.id}>
-                  <td className="table-cell"><p className="font-semibold text-slate-800">{policy.policy_number}</p><p className="mt-1 text-xs text-slate-400">{policy.policy_type} · {policy.customer_id.slice(0, 8)}</p></td>
+                  <td className="table-cell"><p className="font-semibold text-slate-800">{policy.policy_number}</p><p className="mt-1 text-xs text-slate-400">{policy.policy_type} · {policy.customer_id.slice(0, 8)}</p><p className="mt-1 text-xs font-medium text-indigo-600">Product version {policy.product_version_number}</p></td>
                   <td className="table-cell"><p className="font-medium text-slate-800">{formatInr(policy.coverage_amount)}</p><p className="mt-1 text-xs text-slate-400">Premium {formatInr(policy.premium_amount)}</p></td>
                   <td className="table-cell"><p>{formatDate(policy.start_date)} – {formatDate(policy.end_date)}</p><p className="mt-1 text-xs text-slate-400">{policy.duration_days} days</p></td>
                   <td className="table-cell font-medium">{formatInr(policy.remaining_coverage)}</td>
@@ -223,6 +319,8 @@ export function PoliciesPage() {
                     {policy.effective_status === 'PENDING_PAYMENT' && <button className="btn-primary !px-3 !py-2" onClick={() => setAction({ kind: 'payment', policy })} type="button"><CreditCard size={14} /> Pay</button>}
                     {policy.effective_status === 'EXPIRED' && <button className="btn-secondary !px-3 !py-2" disabled={busy} onClick={() => void renewPolicy(policy)} type="button"><RefreshCw size={14} /> Renew</button>}
                     {(user?.role === 'ADMIN' || user?.role === 'AGENT') && ['PENDING_PAYMENT', 'ACTIVE'].includes(policy.effective_status) && <button className="btn-secondary !px-3 !py-2 text-rose-700" onClick={() => setAction({ kind: 'cancel', policy })} type="button">Cancel</button>}
+                    {policy.effective_status !== 'PENDING_PAYMENT' && <button className="btn-secondary !px-3 !py-2" onClick={() => void downloadCertificate(policy)} type="button"><FileDown size={14} /> Certificate</button>}
+                    <button className="btn-secondary !px-3 !py-2" onClick={() => void showEndorsements(policy)} type="button"><History size={14} /> Endorsements</button>
                   </div></td>
                 </tr>
               ))}</tbody>
@@ -309,6 +407,70 @@ export function PoliciesPage() {
             <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-3 text-xs leading-5 text-emerald-100">{JSON.stringify(action.receipt, null, 2)}</pre>
           </details>
           <div className="mt-5 flex justify-end gap-2"><button className="btn-secondary" onClick={() => window.print()} type="button"><Printer size={15} /> Print</button><button className="btn-primary" onClick={() => setAction(null)} type="button">Done <ArrowUpRight size={15} /></button></div>
+          <div className="mt-3 flex justify-end"><button className="btn-secondary" onClick={() => void downloadReceipt(action.paymentId, action.receipt.transaction_ref)} type="button"><FileDown size={15} /> Download Receipt PDF</button></div>
+        </Modal>
+      )}
+      {endorsementPolicy && (
+        <Modal
+          description={`${endorsementPolicy.policy_number} · current product version ${endorsementPolicy.product_version_number}`}
+          onClose={() => setEndorsementPolicy(null)}
+          title="Policy endorsements"
+          wide
+        >
+          {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
+          {user?.role === 'ADMIN' && endorsementPolicy.effective_status === 'ACTIVE' && (
+            <form className="mb-6 space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4" onSubmit={(event) => void createEndorsement(event)}>
+              <h3 className="font-semibold text-slate-900">Create an endorsement</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="New coverage amount (optional)">
+                  <input className="field" min="0.01" name="new_coverage_amount" step="0.01" type="number" />
+                </Field>
+                <Field label="Term change">
+                  <select className="field" defaultValue="none" name="change_kind">
+                    <option value="none">No duration change</option>
+                    <option value="duration">Extend duration</option>
+                    <option value="end_date">Set end date</option>
+                  </select>
+                </Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="New duration (days)">
+                  <input className="field" min={endorsementPolicy.duration_days + 1} name="new_duration_days" type="number" />
+                </Field>
+                <Field label="New end date (your local time)">
+                  <input className="field" name="new_end_date" type="datetime-local" />
+                </Field>
+              </div>
+              <Field label="Reason">
+                <textarea className="field min-h-20" maxLength={1000} name="reason" required rows={2} />
+              </Field>
+              <p className="text-xs text-slate-500">The server validates approved-claim exposure. Endorsements do not create or alter payments.</p>
+              <div className="flex justify-end">
+                <button className="btn-primary" disabled={busy} type="submit">{busy ? 'Saving…' : 'Apply endorsement'}</button>
+              </div>
+            </form>
+          )}
+          {endorsementsLoading ? (
+            <LoadingState label="Loading endorsement history" />
+          ) : endorsements.length ? (
+            <div className="space-y-3">
+              {endorsements.map((endorsement) => (
+                <article className="rounded-xl border border-slate-200 p-4" key={endorsement.id}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div><p className="font-semibold text-slate-900">{endorsement.endorsement_number}</p><p className="mt-1 text-xs text-slate-500">{endorsement.endorsement_type} · effective {formatDate(endorsement.effective_at)}</p></div>
+                    <span className="text-xs text-slate-400">Created {formatDate(endorsement.created_at)}</span>
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg bg-slate-50 p-3 text-xs"><p className="mb-2 font-semibold text-slate-600">Previous terms</p><p>Coverage {formatInr(endorsement.previous_terms.coverage_amount)}</p><p>End {formatDate(endorsement.previous_terms.end_date)} · {endorsement.previous_terms.duration_days} days</p></div>
+                    <div className="rounded-lg bg-indigo-50/70 p-3 text-xs"><p className="mb-2 font-semibold text-indigo-700">New terms</p><p>Coverage {formatInr(endorsement.new_terms.coverage_amount)}</p><p>End {formatDate(endorsement.new_terms.end_date)} · {endorsement.new_terms.duration_days} days</p></div>
+                  </div>
+                  <p className="mt-3 text-sm text-slate-600"><strong>Reason:</strong> {endorsement.reason}</p>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <EmptyState detail="Changes to this policy will appear here." title="No endorsements recorded" />
+          )}
         </Modal>
       )}
     </div>

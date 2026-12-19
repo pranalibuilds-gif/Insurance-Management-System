@@ -1,10 +1,8 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO
-from uuid import UUID
 
 import pytest
-
 from app.extensions import db
 from app.models import (
     AuditLog,
@@ -12,6 +10,7 @@ from app.models import (
     Customer,
     Policy,
     PolicyProduct,
+    PolicyProductVersion,
     PremiumPayment,
     User,
 )
@@ -60,10 +59,17 @@ def _add_policy(
     end_date=None,
     cancelled_at=None,
 ):
+    product_version = db.session.execute(
+        db.select(PolicyProductVersion).where(
+            PolicyProductVersion.product_id == product.id,
+            PolicyProductVersion.is_current.is_(True),
+        )
+    ).scalar_one()
     policy = Policy(
         policy_number=number,
         customer_id=customer.id,
         product_id=product.id,
+        product_version_id=product_version.id,
         policy_type=product.policy_type,
         coverage_amount=product.coverage_amount,
         premium_amount=product.base_premium,
@@ -173,6 +179,18 @@ def _report_world():
         is_active=True,
     )
     db.session.add_all([customer_a, customer_b, product])
+    db.session.flush()
+    db.session.add(
+        PolicyProductVersion(
+            product_id=product.id,
+            version_number=1,
+            policy_type=product.policy_type,
+            coverage_amount=product.coverage_amount,
+            base_premium=product.base_premium,
+            duration_days=product.duration_days,
+            is_current=True,
+        )
+    )
     db.session.flush()
     now = datetime.now(timezone.utc)
     expired_policy = _add_policy(

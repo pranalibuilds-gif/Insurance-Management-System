@@ -3,7 +3,14 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.extensions import db
-from app.models import Claim, Customer, Policy, PolicyProduct, User
+from app.models import (
+    Claim,
+    Customer,
+    Policy,
+    PolicyProduct,
+    PolicyProductVersion,
+    User,
+)
 from app.models.enums import (
     ClaimAssignmentStatus,
     ClaimReviewStatus,
@@ -14,7 +21,6 @@ from app.models.enums import (
 )
 from app.services.policy_service import get_effective_status
 from app.utils.security import hash_password
-
 
 _PASSWORD = "phase4-password"
 
@@ -58,6 +64,17 @@ def _create_portfolio(kyc_status=KycStatus.VERIFIED):
         is_active=True,
     )
     db.session.add_all([customer, product])
+    db.session.commit()
+    version = PolicyProductVersion(
+        product_id=product.id,
+        version_number=1,
+        policy_type=product.policy_type,
+        coverage_amount=product.coverage_amount,
+        base_premium=product.base_premium,
+        duration_days=product.duration_days,
+        is_current=True,
+    )
+    db.session.add(version)
     db.session.commit()
     return agent, other_agent, admin, customer_user, customer, product
 

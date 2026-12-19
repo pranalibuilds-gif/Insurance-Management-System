@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Check, Edit3, PackageOpen, Plus, Search, ShieldCheck } from 'lucide-react'
+import {
+  Check,
+  Edit3,
+  History,
+  PackageOpen,
+  Plus,
+  Search,
+  ShieldCheck,
+} from 'lucide-react'
 import { productsApi } from '../api/endpoints'
 import { getApiError } from '../api/client'
 import { useAuth } from '../context/useAuth'
@@ -13,7 +21,13 @@ import {
   PaginationControls,
   StatusBadge,
 } from '../components/ui'
-import { formatInr, type PaginationMeta, type PolicyProduct } from '../types/domain'
+import {
+  formatDate,
+  formatInr,
+  type PaginationMeta,
+  type PolicyProduct,
+  type PolicyProductVersion,
+} from '../types/domain'
 
 const EMPTY_META: PaginationMeta = { total: 0, page: 1, per_page: 20, pages: 0 }
 
@@ -35,6 +49,10 @@ export function ProductsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [editor, setEditor] = useState<PolicyProduct | 'new' | null>(null)
+  const [historyProduct, setHistoryProduct] = useState<PolicyProduct | null>(null)
+  const [versions, setVersions] = useState<PolicyProductVersion[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -106,6 +124,20 @@ export function ProductsPage() {
     }
   }
 
+  async function showVersions(product: PolicyProduct) {
+    setHistoryProduct(product)
+    setVersions([])
+    setHistoryError('')
+    setHistoryLoading(true)
+    try {
+      setVersions(await productsApi.listVersions(product.id))
+    } catch (reason) {
+      setHistoryError(getApiError(reason))
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
@@ -150,7 +182,10 @@ export function ProductsPage() {
                 </div>
                 <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
                   <span className="inline-flex items-center gap-1.5"><ShieldCheck size={14} /> {product.duration_days} days cover</span>
-                  {user?.role === 'ADMIN' && <div className="flex gap-1"><button aria-label={`Edit ${product.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" onClick={() => setEditor(product)} title="Edit product" type="button"><Edit3 size={15} /></button><button aria-label={`${product.is_active ? 'Deactivate' : 'Activate'} ${product.name}`} className="rounded-lg p-2 text-indigo-700 hover:bg-indigo-50" disabled={busy} onClick={() => void toggleActive(product)} title={product.is_active ? 'Deactivate product' : 'Activate product'} type="button">{product.is_active ? <span className="text-xs font-semibold">Pause</span> : <Check size={15} />}</button></div>}
+                  <div className="flex items-center gap-1">
+                    <button className="btn-secondary !px-2.5 !py-1.5 text-xs" onClick={() => void showVersions(product)} type="button"><History size={14} /> Versions</button>
+                    {user?.role === 'ADMIN' && <><button aria-label={`Edit ${product.name}`} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" onClick={() => setEditor(product)} title="Edit product" type="button"><Edit3 size={15} /></button><button aria-label={`${product.is_active ? 'Deactivate' : 'Activate'} ${product.name}`} className="rounded-lg p-2 text-indigo-700 hover:bg-indigo-50" disabled={busy} onClick={() => void toggleActive(product)} title={product.is_active ? 'Deactivate product' : 'Activate product'} type="button">{product.is_active ? <span className="text-xs font-semibold">Pause</span> : <Check size={15} />}</button></>}
+                  </div>
                 </div>
               </div>
             </article>
@@ -177,6 +212,40 @@ export function ProductsPage() {
             <label className="flex items-center gap-2 text-sm text-slate-600"><input defaultChecked={editor === 'new' || editor.is_active} name="is_active" type="checkbox" /> Active and available for new policies</label>
             <FormActions busy={busy} onCancel={() => setEditor(null)} submitLabel={editor === 'new' ? 'Create product' : 'Save changes'} />
           </form>
+        </Modal>
+      )}
+      {historyProduct && (
+        <Modal
+          description={`${historyProduct.name} · immutable commercial revisions`}
+          onClose={() => setHistoryProduct(null)}
+          title="Product version history"
+          wide
+        >
+          {historyError && <ErrorBanner message={historyError} />}
+          {historyLoading ? (
+            <LoadingState label="Loading product versions" />
+          ) : versions.length ? (
+            <div className="space-y-3">
+              {versions.map((version) => (
+                <article className="rounded-xl border border-slate-200 p-4" key={version.id}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="font-semibold text-slate-900">Version {version.version_number}</h3>
+                    <div className="flex items-center gap-2">
+                      {version.is_current && <StatusBadge value="ACTIVE" />}
+                      <span className="text-xs text-slate-500">{formatDate(version.created_at)}</span>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+                    <p><span className="text-slate-500">Coverage</span><strong className="ml-2">{formatInr(version.coverage_amount)}</strong></p>
+                    <p><span className="text-slate-500">Base premium</span><strong className="ml-2">{formatInr(version.base_premium)}</strong></p>
+                    <p><span className="text-slate-500">Duration</span><strong className="ml-2">{version.duration_days} days</strong></p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <EmptyState detail="No product revisions are available." title="No versions found" />
+          )}
         </Modal>
       )}
     </div>

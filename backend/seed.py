@@ -8,7 +8,15 @@ from sqlalchemy import select
 
 from app import create_app
 from app.extensions import db
-from app.models import Claim, Customer, Policy, PolicyProduct, PremiumPayment, User
+from app.models import (
+    Claim,
+    Customer,
+    Policy,
+    PolicyProduct,
+    PolicyProductVersion,
+    PremiumPayment,
+    User,
+)
 from app.models.enums import (
     ClaimAssignmentStatus,
     ClaimReviewStatus,
@@ -145,6 +153,18 @@ def _ensure_product(
     )
     db.session.add(product)
     db.session.flush()
+    db.session.add(
+        PolicyProductVersion(
+            product_id=product.id,
+            version_number=1,
+            policy_type=product.policy_type,
+            coverage_amount=product.coverage_amount,
+            base_premium=product.base_premium,
+            duration_days=product.duration_days,
+            is_current=True,
+            created_by_user_id=admin.id,
+        )
+    )
     AuditService.log(
         action="DEMO_SEED_CREATED",
         entity_type="PolicyProduct",
@@ -174,13 +194,23 @@ def _ensure_policy(
     if policy is not None:
         return policy
 
+    product_version = db.session.execute(
+        select(PolicyProductVersion).where(
+            PolicyProductVersion.product_id == product.id,
+            PolicyProductVersion.is_current.is_(True),
+        )
+    ).scalar_one_or_none()
+    if product_version is None:
+        raise RuntimeError(f"Product {product.code} has no current version.")
+
     values = {
         "customer_id": customer.id,
         "product_id": product.id,
-        "policy_type": product.policy_type,
-        "coverage_amount": product.coverage_amount,
-        "premium_amount": product.base_premium,
-        "duration_days": product.duration_days,
+        "product_version_id": product_version.id,
+        "policy_type": product_version.policy_type,
+        "coverage_amount": product_version.coverage_amount,
+        "premium_amount": product_version.base_premium,
+        "duration_days": product_version.duration_days,
         "status": status,
     }
     if status is PolicyStatus.ACTIVE:

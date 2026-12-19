@@ -2,10 +2,16 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy.exc import IntegrityError
-
 from app.extensions import db
-from app.models import Claim, Customer, Policy, PolicyProduct, PremiumPayment, User
+from app.models import (
+    Claim,
+    Customer,
+    Policy,
+    PolicyProduct,
+    PolicyProductVersion,
+    PremiumPayment,
+    User,
+)
 from app.models.enums import (
     ClaimAssignmentStatus,
     ClaimReviewStatus,
@@ -14,6 +20,7 @@ from app.models.enums import (
     PolicyType,
     UserRole,
 )
+from sqlalchemy.exc import IntegrityError
 
 
 def _policy_fixture():
@@ -34,9 +41,21 @@ def _policy_fixture():
     )
     db.session.add_all([agent, customer, product])
     db.session.flush()
+    product_version = PolicyProductVersion(
+        product_id=product.id,
+        version_number=1,
+        policy_type=product.policy_type,
+        coverage_amount=product.coverage_amount,
+        base_premium=product.base_premium,
+        duration_days=product.duration_days,
+        is_current=True,
+    )
+    db.session.add(product_version)
+    db.session.flush()
     policy = Policy(
         customer_id=customer.id,
         product_id=product.id,
+        product_version_id=product_version.id,
         policy_type=PolicyType.HEALTH,
         coverage_amount=Decimal("1000.00"),
         premium_amount=Decimal("100.00"),
@@ -50,7 +69,7 @@ def _policy_fixture():
     return agent, policy
 
 
-def test_all_eight_tables_are_registered():
+def test_all_eleven_tables_are_registered():
     assert set(db.metadata.tables) == {
         "users",
         "customers",
@@ -60,6 +79,9 @@ def test_all_eight_tables_are_registered():
         "claims",
         "documents",
         "audit_logs",
+        "policy_product_versions",
+        "policy_endorsements",
+        "notifications",
     }
 
 

@@ -7,17 +7,23 @@ import type {
   Customer,
   DashboardSummary,
   DocumentRecord,
+  NotificationItem,
+  NotificationMeta,
+  NotificationPage,
   Page,
   PaginatedEnvelope,
   PaymentReceipt,
   Policy,
+  PolicyEndorsement,
   PolicyProduct,
+  PolicyProductVersion,
   PremiumPayment,
   Query,
   Session,
   User,
 } from '../types/domain'
 import { normalizeClaim } from '../types/domain'
+import { downloadBlob } from './download'
 
 async function getData<T>(
   request: Promise<{ data: ApiEnvelope<T> }>,
@@ -137,6 +143,12 @@ export const productsApi = {
     getData(
       http.patch<ApiEnvelope<PolicyProduct>>(`/api/v1/products/${id}`, body),
     ),
+  listVersions: (productId: string) =>
+    getData(
+      http.get<ApiEnvelope<PolicyProductVersion[]>>(
+        `/api/v1/products/${productId}/versions`,
+      ),
+    ),
 }
 
 export const policiesApi = {
@@ -163,6 +175,34 @@ export const policiesApi = {
     ),
   renew: (id: string) =>
     getData(http.post<ApiEnvelope<Policy>>(`/api/v1/policies/${id}/renew`)),
+  listEndorsements: (policyId: string) =>
+    getPage<PolicyEndorsement>(
+      http.get<PaginatedEnvelope<PolicyEndorsement>>(
+        `/api/v1/policies/${policyId}/endorsements`,
+      ),
+    ),
+  createEndorsement: (
+    policyId: string,
+    payload: {
+      new_coverage_amount?: string
+      new_duration_days?: number
+      new_end_date?: string
+      reason: string
+    },
+  ) =>
+    getData(
+      http.post<ApiEnvelope<PolicyEndorsement>>(
+        `/api/v1/policies/${policyId}/endorsements`,
+        payload,
+      ),
+    ),
+  downloadCertificatePdf: async (policyId: string, policyNumber: string) => {
+    const response = await http.get<Blob>(
+      `/api/v1/policies/${policyId}/certificate.pdf`,
+      { responseType: 'blob' },
+    )
+    downloadBlob(response.data, `${policyNumber}-certificate.pdf`)
+  },
 }
 
 export const paymentsApi = {
@@ -186,6 +226,13 @@ export const paymentsApi = {
         `/api/v1/payments/${paymentId}/receipt`,
       ),
     ),
+  downloadReceiptPdf: async (paymentId: string, transactionRef: string) => {
+    const response = await http.get<Blob>(
+      `/api/v1/payments/${paymentId}/receipt.pdf`,
+      { responseType: 'blob' },
+    )
+    downloadBlob(response.data, `${transactionRef}-receipt.pdf`)
+  },
 }
 
 export const claimsApi = {
@@ -282,6 +329,42 @@ export const reportsApi = {
       http.get<ApiEnvelope<DashboardSummary>>(
         '/api/v1/reports/dashboard',
         { params: { months } },
+      ),
+    ),
+  exportPaymentsCsv: async (params: Query) => {
+    const response = await http.get<Blob>(
+      '/api/v1/reports/exports/payments.csv',
+      { params, responseType: 'blob' },
+    )
+    downloadBlob(response.data, 'payments.csv')
+  },
+  exportClaimsCsv: async (params: Query) => {
+    const response = await http.get<Blob>(
+      '/api/v1/reports/exports/claims.csv',
+      { params, responseType: 'blob' },
+    )
+    downloadBlob(response.data, 'claims.csv')
+  },
+}
+
+export const notificationsApi = {
+  list: async (params: Query = {}): Promise<NotificationPage> => {
+    const response = await http.get<{
+      data: NotificationItem[]
+      meta: NotificationMeta
+    }>('/api/v1/notifications', { params })
+    return { items: response.data.data, meta: response.data.meta }
+  },
+  markRead: (id: string) =>
+    getData(
+      http.patch<ApiEnvelope<NotificationItem>>(
+        `/api/v1/notifications/${id}/read`,
+      ),
+    ),
+  markAllRead: () =>
+    getData(
+      http.post<ApiEnvelope<{ updated_count: number }>>(
+        '/api/v1/notifications/read-all',
       ),
     ),
 }

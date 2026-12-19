@@ -5,8 +5,8 @@ from marshmallow import (
     ValidationError,
     fields,
     pre_load,
-    validates_schema,
     validate,
+    validates_schema,
 )
 
 from app.models.enums import PolicyType
@@ -123,4 +123,19 @@ class PolicyProductResponseSchema(Schema):
     base_premium = fields.Decimal(as_string=True, dump_only=True)
     duration_days = fields.Integer(dump_only=True)
     is_active = fields.Boolean(dump_only=True)
+    created_at = fields.DateTime(dump_only=True)
+
+
+class PolicyProductVersionResponseSchema(Schema):
+    id = fields.UUID(dump_only=True)
+    product_id = fields.UUID(dump_only=True)
+    version_number = fields.Integer(dump_only=True)
+    policy_type = fields.Function(
+        lambda version: version.policy_type.value, dump_only=True
+    )
+    coverage_amount = fields.Decimal(as_string=True, dump_only=True)
+    base_premium = fields.Decimal(as_string=True, dump_only=True)
+    duration_days = fields.Integer(dump_only=True)
+    is_current = fields.Boolean(dump_only=True)
+    created_by_user_id = fields.UUID(dump_only=True, allow_none=True)
     created_at = fields.DateTime(dump_only=True)
