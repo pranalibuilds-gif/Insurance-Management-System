@@ -33,6 +33,12 @@ Coverly is a role-aware insurance management platform built with Flask, SQLAlche
 
 The API listens on `http://localhost:5000`; check `GET /api/v1/health`.
 
+### Environment variables
+
+`.env.example` contains safe placeholders; replace its secrets and database password for local use. The application requires `SECRET_KEY` and `JWT_SECRET_KEY` outside tests. Configure `DATABASE_URL` for the local PostgreSQL instance; Docker Compose uses `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` to configure its database and backend connection.
+
+Optional settings are `FLASK_CONFIG` (defaults to `development`), `UPLOAD_DIR` (document storage directory), `CORS_ALLOWED_ORIGINS` (comma-separated browser origins), `GUNICORN_WORKERS` (Compose default: `3`), and `VITE_API_BASE_URL` (public API origin; blank uses the same origin). For a non-default local Flask address, set frontend-only `VITE_DEV_API_TARGET` before starting Vite. Demo seeding optionally accepts `SEED_ADMIN_PASSWORD`, `SEED_AGENT_A_PASSWORD`, `SEED_AGENT_B_PASSWORD`, `SEED_CUSTOMER_A_PASSWORD`, and `SEED_CUSTOMER_B_PASSWORD`; unset values are generated and printed once for newly created demo accounts.
+
 ### Frontend
 
 From `frontend`, install packages and run the Vite development server:
@@ -92,12 +98,32 @@ Commercial product-term edits create immutable versions. Policy responses includ
 
 The React workspace includes product version history, scoped policy endorsement history with Admin-only amendments, authenticated on-demand PDF certificate and receipt downloads, and a notification center with unread counts and 60-second polling. Admins and Agents can download bounded-range payment and claims CSV exports from the dashboard; export columns are sanitized for spreadsheet formula injection.
 
-## Tests
+## Verification
 
-Backend tests:
+Run backend checks from `backend`:
 
 ```powershell
 Set-Location backend
+.\.venv\Scripts\python.exe -m compileall -q app migrations seed.py wsgi.py
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m flask --app app:create_app db check
+```
+
+`db check` requires a reachable database with the current migrations applied. To exercise every migration revision against temporary in-memory SQLite instead, run from `backend`:
+
+```powershell
+$env:FLASK_CONFIG = "testing"
+.\.venv\Scripts\python.exe -m flask --app app:create_app db upgrade
+Remove-Item Env:\FLASK_CONFIG
+```
+
+This does not alter a persistent database. PostgreSQL-specific behavior and a Docker Compose deployment require those services to be available.
+
+Run frontend checks from `frontend`:
+
+```powershell
+npm run lint
+npm run typecheck
+npm run build
 ```

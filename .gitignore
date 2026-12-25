@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 .venv/
 venv/
 __pycache__/
@@ -10,7 +12,13 @@ htmlcov/
 .ruff_cache/
 instance/
 backend/storage/
+uploaded_documents/
 backend/migrations/versions/__pycache__/
 node_modules/
 dist/
 *.log
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-journal
